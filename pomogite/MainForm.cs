@@ -2,14 +2,13 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace pomogite
 {
     /// <summary>
-    /// Главная форма игры.
+    /// Главная форма игры «Сапёр».
     /// </summary>
     public partial class MainForm : Form
     {
@@ -18,16 +17,23 @@ namespace pomogite
         private Timer _gameTimer;
         private Timer _animTimer;
         private int _seconds;
+
         private Panel _boardPanel;
         private Label _mineLabel;
         private Label _timeLabel;
-        private Button _smileyButton;
+        private PictureBox _smileyBox;
+        private Button _fullScreenButton;
         private Button _backButton;
+
         private bool _exploding;
         private int _explodeIndex;
 
         private Cell _pressedCell;
         private float _pressProgress;
+
+        private FormBorderStyle _prevBorderStyle;
+        private FormWindowState _prevWindowState;
+        private bool _isFullScreen;
 
         [DllImport("winmm.dll")]
         private static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume);
@@ -48,6 +54,11 @@ namespace pomogite
             KeyPreview = true;
             BackColor = Color.FromArgb(45, 45, 48);
             Font = new Font("Segoe UI", 10F);
+            FormBorderStyle = FormBorderStyle.Sizable;
+            Icon = CreateAppIcon();
+
+            KeyDown += MainForm_KeyDown;
+            Resize += MainForm_Resize;
 
             // Верхняя панель
             var topPanel = new Panel
@@ -75,35 +86,58 @@ namespace pomogite
                 ForeColor = Color.White
             };
 
-            _smileyButton = new Button
+            _smileyBox = new PictureBox
             {
-                Text = ":)",
-                Width = 44,
+                Width = 40,
+                Height = 40,
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.Transparent,
+                Image = CreateSmiley(40),
+                Cursor = Cursors.Hand
+            };
+            _smileyBox.Click += SmileyButton_Click;
+
+            _fullScreenButton = new Button
+            {
+                Text = "Во весь экран",
+                Width = 130,
                 Height = 38,
-                Location = new Point(300, 6),
-                Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(60, 60, 65),
-                ForeColor = Color.White
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
-            _smileyButton.FlatAppearance.BorderSize = 0;
-            _smileyButton.Click += SmileyButton_Click;
+            _fullScreenButton.FlatAppearance.BorderSize = 0;
+            _fullScreenButton.Click += FullScreenButton_Click;
 
             _backButton = new Button
             {
                 Text = "В меню",
                 Width = 110,
                 Height = 38,
-                Location = new Point(420, 6),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(60, 60, 65),
                 ForeColor = Color.White,
-                Font = new Font("Segoe UI", 10, FontStyle.Bold)
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
             _backButton.FlatAppearance.BorderSize = 0;
             _backButton.Click += BackButton_Click;
 
-            topPanel.Controls.AddRange(new Control[] { _mineLabel, _timeLabel, _smileyButton, _backButton });
+            topPanel.Controls.AddRange(new Control[]
+            {
+                _mineLabel, _timeLabel, _smileyBox, _fullScreenButton, _backButton
+            });
+
+            topPanel.Resize += (s, e) =>
+            {
+                _smileyBox.Location = new Point(
+                    (topPanel.Width - _smileyBox.Width) / 2,
+                    (topPanel.Height - _smileyBox.Height) / 2);
+                _backButton.Location = new Point(topPanel.Width - _backButton.Width - 10, 6);
+                _fullScreenButton.Location = new Point(_backButton.Left - _fullScreenButton.Width - 10, 6);
+            };
 
             // Игровая панель
             _boardPanel = new Panel
@@ -121,6 +155,7 @@ namespace pomogite
             _boardPanel.MouseDown += BoardPanel_MouseDown;
             _boardPanel.MouseMove += BoardPanel_MouseMove;
             _boardPanel.MouseUp += BoardPanel_MouseUp;
+            _boardPanel.Resize += (s, e) => _boardPanel.Invalidate();
 
             Controls.Add(_boardPanel);
             Controls.Add(topPanel);
@@ -132,10 +167,117 @@ namespace pomogite
             _animTimer.Tick += AnimTimer_Tick;
         }
 
-        private void SmileyButton_Click(object sender, EventArgs e)
+        /// <summary>Рисует иконку окна программно (мина с искрой).</summary>
+        private Icon CreateAppIcon()
         {
-            InitializeGame();
+            var bmp = new Bitmap(32, 32);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                g.FillEllipse(Brushes.Black, 6, 8, 20, 20);
+                g.FillEllipse(Brushes.Gray, 10, 12, 6, 5);
+                using (var pen = new Pen(Color.Gray, 2))
+                    g.DrawLine(pen, 20, 9, 25, 4);
+                g.FillEllipse(Brushes.Orange, 23, 2, 6, 6);
+            }
+            return Icon.FromHandle(bmp.GetHicon());
         }
+
+        /// <summary>Рисует смайлик: обычный, мёртвый или победный.</summary>
+        private Bitmap CreateSmiley(int size, bool dead = false, bool win = false)
+        {
+            var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                using (var b = new SolidBrush(Color.FromArgb(255, 210, 60)))
+                    g.FillEllipse(b, 2, 2, size - 4, size - 4);
+                using (var pen = new Pen(Color.FromArgb(180, 140, 0), 2))
+                    g.DrawEllipse(pen, 2, 2, size - 4, size - 4);
+
+                int cx = size / 2;
+                int eyeY = size * 35 / 100;
+                int eyeDx = size * 18 / 100;
+
+                if (dead)
+                {
+                    using (var pen = new Pen(Color.Black, 2))
+                    {
+                        int e = size * 10 / 100;
+                        g.DrawLine(pen, cx - eyeDx - e, eyeY - e, cx - eyeDx + e, eyeY + e);
+                        g.DrawLine(pen, cx - eyeDx + e, eyeY - e, cx - eyeDx - e, eyeY + e);
+                        g.DrawLine(pen, cx + eyeDx - e, eyeY - e, cx + eyeDx + e, eyeY + e);
+                        g.DrawLine(pen, cx + eyeDx + e, eyeY - e, cx + eyeDx - e, eyeY + e);
+                    }
+                    using (var pen = new Pen(Color.Black, 2))
+                        g.DrawArc(pen, size * 25 / 100, size * 55 / 100,
+                            size * 50 / 100, size * 25 / 100, 200, 140);
+                }
+                else if (win)
+                {
+                    using (var b = new SolidBrush(Color.Black))
+                    {
+                        int r = size * 7 / 100;
+                        g.FillEllipse(b, cx - eyeDx - r, eyeY - r, r * 2, r * 2);
+                        g.FillEllipse(b, cx + eyeDx - r, eyeY - r, r * 2, r * 2);
+                    }
+                    using (var pen = new Pen(Color.Black, 2))
+                        g.DrawArc(pen, size * 25 / 100, size * 40 / 100,
+                            size * 50 / 100, size * 30 / 100, 20, 140);
+                }
+                else
+                {
+                    using (var b = new SolidBrush(Color.Black))
+                    {
+                        int r = size * 7 / 100;
+                        g.FillEllipse(b, cx - eyeDx - r, eyeY - r, r * 2, r * 2);
+                        g.FillEllipse(b, cx + eyeDx - r, eyeY - r, r * 2, r * 2);
+                    }
+                    using (var pen = new Pen(Color.Black, 2))
+                        g.DrawArc(pen, size * 25 / 100, size * 45 / 100,
+                            size * 50 / 100, size * 30 / 100, 20, 140);
+                }
+            }
+            return bmp;
+        }
+
+        private void MainForm_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.F11) ToggleFullScreen();
+        }
+
+        private void MainForm_Resize(object sender, EventArgs e)
+        {
+            if (_boardPanel != null) _boardPanel.Invalidate();
+        }
+
+        private void FullScreenButton_Click(object sender, EventArgs e) => ToggleFullScreen();
+
+        private void ToggleFullScreen()
+        {
+            if (!_isFullScreen)
+            {
+                _prevBorderStyle = FormBorderStyle;
+                _prevWindowState = WindowState;
+
+                FormBorderStyle = FormBorderStyle.None;
+                WindowState = FormWindowState.Normal;
+                WindowState = FormWindowState.Maximized;
+                _isFullScreen = true;
+            }
+            else
+            {
+                FormBorderStyle = _prevBorderStyle;
+                WindowState = _prevWindowState;
+                _isFullScreen = false;
+            }
+            _boardPanel?.Invalidate();
+        }
+
+        private void SmileyButton_Click(object sender, EventArgs e) => InitializeGame();
 
         private void BackButton_Click(object sender, EventArgs e)
         {
@@ -163,7 +305,7 @@ namespace pomogite
                 _pressProgress = 0f;
                 _gameTimer.Stop();
                 _animTimer.Stop();
-                _smileyButton.Text = ":)";
+                _smileyBox.Image = CreateSmiley(40);
                 _boardPanel.Invalidate();
                 UpdateMineCounter();
                 UpdateTime();
@@ -188,9 +330,12 @@ namespace pomogite
         private int CellSize()
         {
             if (_board == null) return 20;
-            int w = Math.Max(10, (_boardPanel.Width - 20) / _board.Width);
-            int h = Math.Max(10, (_boardPanel.Height - 20) / _board.Height);
-            return Math.Min(Math.Min(w, h), 36);
+            int availW = _boardPanel.Width - 40;
+            int availH = _boardPanel.Height - 40;
+            if (availW <= 0 || availH <= 0) return 20;
+            int w = Math.Max(10, availW / _board.Width);
+            int h = Math.Max(10, availH / _board.Height);
+            return Math.Min(w, h);
         }
 
         private Rectangle CellRect(int r, int c)
@@ -217,7 +362,6 @@ namespace pomogite
                     var rect = CellRect(r, c);
                     var inner = Rectangle.Inflate(rect, -1, -1);
 
-                    // Заливка
                     if (!cell.IsRevealed)
                     {
                         using (var brush = new LinearGradientBrush(
@@ -235,7 +379,6 @@ namespace pomogite
 
                     g.DrawRectangle(Pens.Black, rect);
 
-                    // Пульс при открытии
                     if (cell.IsRevealed && cell.RevealPulse > 0f)
                     {
                         int alpha = (int)(120 * cell.RevealPulse);
@@ -244,7 +387,6 @@ namespace pomogite
                                 g.FillRectangle(b, inner);
                     }
 
-                    // Нажатая клетка
                     if (cell == _pressedCell)
                     {
                         var r2 = Rectangle.Inflate(rect, -2, -2);
@@ -252,7 +394,6 @@ namespace pomogite
                             g.FillRectangle(b, r2);
                     }
 
-                    // Содержимое
                     if (cell.IsRevealed && cell.IsMine)
                     {
                         int radius = (int)(rect.Width * (0.5f + 0.5f * cell.ExplosionFlash));
@@ -290,7 +431,6 @@ namespace pomogite
                     }
                 }
 
-            // Подсветка 3×3
             if (_pressedCell != null)
             {
                 for (int dr = -1; dr <= 1; dr++)
@@ -312,7 +452,6 @@ namespace pomogite
             }
         }
 
-        /// <summary>Рисует флаг (программно, без картинок).</summary>
         private void DrawFlag(Graphics g, Rectangle rect)
         {
             using (var pen = new Pen(Color.Black, 2))
@@ -329,7 +468,6 @@ namespace pomogite
             }
         }
 
-        /// <summary>Рисует бомбу (программно, без картинок).</summary>
         private void DrawMine(Graphics g, Rectangle rect)
         {
             int d = rect.Width * 2 / 3;
@@ -355,6 +493,7 @@ namespace pomogite
 
         private (int r, int c) PointToCell(Point p)
         {
+            if (_board == null) return (-1, -1);
             int s = CellSize();
             int offX = (_boardPanel.Width - _board.Width * s) / 2;
             int offY = (_boardPanel.Height - _board.Height * s) / 2;
@@ -377,7 +516,6 @@ namespace pomogite
             {
                 if (cell.IsFlagged || cell.IsQuestion) return;
 
-                // Клик по открытой цифре — открыть соседей, если флаги совпадают
                 if (cell.IsRevealed && cell.AdjacentMines > 0)
                 {
                     try
@@ -386,13 +524,13 @@ namespace pomogite
                         if (exploded || _board.IsGameOver)
                         {
                             _gameTimer.Stop();
-                            _smileyButton.Text = "X_X";
+                            _smileyBox.Image = CreateSmiley(40, dead: true);
                             StartExplosion();
                         }
                         else if (_board.IsWin)
                         {
                             _gameTimer.Stop();
-                            _smileyButton.Text = "B-)";
+                            _smileyBox.Image = CreateSmiley(40, win: true);
                             MessageBox.Show("Победа!", "Сапёр");
                         }
                     }
@@ -402,7 +540,6 @@ namespace pomogite
                     return;
                 }
 
-                // Обычный клик по закрытой клетке
                 try
                 {
                     bool wasMine = cell.IsMine;
@@ -412,13 +549,13 @@ namespace pomogite
                     if (wasMine || _board.IsGameOver)
                     {
                         _gameTimer.Stop();
-                        _smileyButton.Text = "X_X";
+                        _smileyBox.Image = CreateSmiley(40, dead: true);
                         StartExplosion();
                     }
                     else if (_board.IsWin)
                     {
                         _gameTimer.Stop();
-                        _smileyButton.Text = "B-)";
+                        _smileyBox.Image = CreateSmiley(40, win: true);
                         MessageBox.Show("Победа!", "Сапёр");
                     }
                 }
