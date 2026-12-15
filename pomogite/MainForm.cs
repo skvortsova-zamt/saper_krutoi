@@ -52,7 +52,10 @@ namespace pomogite
             _smileyButton.Click += (s, e) => InitializeGame();
             topPanel.Controls.AddRange(new Control[] { _mineLabel, _timeLabel, _smileyButton });
 
-            _boardPanel = new Panel { Dock = DockStyle.Fill, DoubleBuffered = true, BackColor = Color.DarkGray };
+            _boardPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.DarkGray };
+            typeof(Panel).GetProperty("DoubleBuffered",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(_boardPanel, true, null);
             _boardPanel.Paint += BoardPanel_Paint;
             _boardPanel.MouseClick += BoardPanel_MouseClick;
             _boardPanel.MouseDown += BoardPanel_MouseDown;

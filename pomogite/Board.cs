@@ -1,15 +1,9 @@
 ﻿using pomogite.pomogite;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace pomogite
 {
-    /// <summary>
-    /// Игровое поле: генерация, открытие, проверка условий.
-    /// </summary>
     /// <summary>
     /// Игровое поле: генерация, открытие, проверка условий.
     /// </summary>
@@ -22,6 +16,7 @@ namespace pomogite
         public bool IsGameOver { get; private set; }
         public bool IsWin { get; private set; }
         public FieldShape Shape { get; }
+        private bool _minesPlaced = false;
 
         private readonly Random _rng = new Random();
 
@@ -40,8 +35,7 @@ namespace pomogite
             for (int r = 0; r < Height; r++)
                 for (int c = 0; c < Width; c++)
                     Cells[r, c] = new Cell { Row = r, Col = c, IsActive = IsCellActive(r, c) };
-            GenerateMines();
-            ComputeAdjacent();
+            // Мины будут расставлены при первом клике (PlaceMines)
         }
 
         /// <summary>
@@ -63,23 +57,45 @@ namespace pomogite
             return true;
         }
 
-        /// <summary>Генерирует мины случайно среди активных клеток.</summary>
-        private void GenerateMines()
+        /// <summary>
+        /// Расставляет мины, гарантируя безопасность клетки (safeRow, safeCol) и её соседей.
+        /// </summary>
+        public void PlaceMines(int safeRow, int safeCol)
         {
+            if (_minesPlaced) return;
+            _minesPlaced = true;
+
             var active = new List<Cell>();
             foreach (var cell in Cells) if (cell.IsActive) active.Add(cell);
-            if (MineCount > active.Count - 1)
+
+            var forbidden = new HashSet<Cell>();
+            for (int dr = -1; dr <= 1; dr++)
+                for (int dc = -1; dc <= 1; dc++)
+                {
+                    int nr = safeRow + dr, nc = safeCol + dc;
+                    if (nr >= 0 && nr < Height && nc >= 0 && nc < Width)
+                        forbidden.Add(Cells[nr, nc]);
+                }
+
+            var candidates = new List<Cell>();
+            foreach (var c in active) if (!forbidden.Contains(c)) candidates.Add(c);
+            if (MineCount > candidates.Count - 1)
                 throw new ArgumentException("Слишком много мин для данной формы поля.");
+
             var used = new HashSet<int>();
             int placed = 0;
             while (placed < MineCount)
             {
-                int idx = _rng.Next(active.Count);
-                if (used.Add(idx)) { active[idx].IsMine = true; placed++; }
+                int idx = _rng.Next(candidates.Count);
+                if (used.Add(idx)) { candidates[idx].IsMine = true; placed++; }
             }
+
+            ComputeAdjacent();
         }
 
-        /// <summary>Считает мины вокруг каждой клетки.</summary>
+        /// <summary>
+        /// Считает количество мин вокруг каждой активной клетки.
+        /// </summary>
         private void ComputeAdjacent()
         {
             for (int r = 0; r < Height; r++)
@@ -107,6 +123,9 @@ namespace pomogite
                 throw new ArgumentOutOfRangeException("Индексы вне поля.");
             var start = Cells[row, col];
             if (!start.IsActive || start.IsRevealed || start.IsFlagged) return;
+
+            // Генерируем мины только при первом открытии, исключая стартовую клетку
+            if (!_minesPlaced) PlaceMines(row, col);
 
             if (start.IsMine) { start.IsRevealed = true; IsGameOver = true; return; }
 
@@ -159,5 +178,4 @@ namespace pomogite
             return count;
         }
     }
-}
 }
