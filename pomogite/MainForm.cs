@@ -388,7 +388,7 @@ namespace pomogite
 
             _boardPanel.Invalidate();
 
-            // Останавливаем таймер, если ничего не анимируется
+            // Останавливаем таймер, если ничего не анимируется 
             bool anyAnimation = _exploding;
             if (!anyAnimation)
             {
