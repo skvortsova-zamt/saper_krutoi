@@ -276,7 +276,6 @@ namespace pomogite
             }
             _boardPanel?.Invalidate();
         }
-
         private void SmileyButton_Click(object sender, EventArgs e) => InitializeGame();
 
         private void BackButton_Click(object sender, EventArgs e)
