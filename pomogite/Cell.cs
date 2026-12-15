@@ -16,7 +16,6 @@ namespace pomogite
         public bool IsQuestion { get; set; }
         public int AdjacentMines { get; set; }
 
-        /// <summary>Прогресс анимации нажатия (0..1).</summary>
         public float PressAnimation { get; set; }
 
         /// <summary>Активна ли клетка (для ромба/кольца).</summary>
