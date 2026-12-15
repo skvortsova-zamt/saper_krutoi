@@ -27,6 +27,8 @@ namespace pomogite
         private Button _smileyButton;
         private bool _exploding;
         private int _explodeIndex;
+        private Cell _pressedCell;
+        private float _pressProgress;
 
         [DllImport("winmm.dll")]
         private static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume);

@@ -31,10 +31,15 @@ namespace pomogite
             public int AdjacentMines { get; set; }
             /// <summary>Активна ли клетка (для ромба/кольца).</summary>
             public bool IsActive { get; set; } = true;
+
             /// <summary>Прогресс анимации нажатия (0..1).</summary>
             public float PressAnimation { get; set; }
-            /// <summary>Анимация взрыва (0..1).</summary>
+            /// <summary>Прогресс анимации взрыва (0..1).</summary>
             public float ExplodeAnimation { get; set; }
+            /// <summary>Вспышка при взрыве (0..1).</summary>
+            public float ExplosionFlash { get; set; }
+            /// <summary>Пульс при открытии клетки (0..1).</summary>
+            public float RevealPulse { get; set; }
 
             /// <summary>
             /// Сбрасывает состояние клетки.
@@ -48,10 +53,12 @@ namespace pomogite
                 AdjacentMines = 0;
                 PressAnimation = 0f;
                 ExplodeAnimation = 0f;
+                ExplosionFlash = 0f;
+                RevealPulse = 0f;
             }
 
             /// <summary>
-            /// Переключает флаг/вопрос. Возвращает новое состояние.
+            /// Переключает флаг/вопрос.
             /// </summary>
             /// <param name="allowQuestion">Разрешён ли знак вопроса.</param>
             public void ToggleFlag(bool allowQuestion)
