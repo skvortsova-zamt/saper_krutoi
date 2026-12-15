@@ -6,22 +6,61 @@ using System.Threading.Tasks;
 
 namespace pomogite
 {
-    public class Cell
+    using System;
+
+    namespace pomogite
     {
-        public int Row { get; set; }
-        public int Col { get; set; }
-        public bool IsMine { get; set; }
-        public bool IsRevealed { get; set; }
-        public bool IsFlagged { get; set; }
-        public bool IsQuestion { get; set; }
-        public int AdjacentMines { get; set; }
+        /// <summary>
+        /// Модель одной клетки игрового поля.
+        /// </summary>
+        public class Cell
+        {
+            /// <summary>Строка клетки.</summary>
+            public int Row { get; set; }
+            /// <summary>Столбец клетки.</summary>
+            public int Col { get; set; }
+            /// <summary>Является ли клетка миной.</summary>
+            public bool IsMine { get; set; }
+            /// <summary>Открыта ли клетка.</summary>
+            public bool IsRevealed { get; set; }
+            /// <summary>Установлен ли флаг.</summary>
+            public bool IsFlagged { get; set; }
+            /// <summary>Установлен ли знак вопроса.</summary>
+            public bool IsQuestion { get; set; }
+            /// <summary>Количество мин вокруг.</summary>
+            public int AdjacentMines { get; set; }
+            /// <summary>Активна ли клетка (для ромба/кольца).</summary>
+            public bool IsActive { get; set; } = true;
+            /// <summary>Прогресс анимации нажатия (0..1).</summary>
+            public float PressAnimation { get; set; }
+            /// <summary>Анимация взрыва (0..1).</summary>
+            public float ExplodeAnimation { get; set; }
 
-        public float PressAnimation { get; set; }
+            /// <summary>
+            /// Сбрасывает состояние клетки.
+            /// </summary>
+            public void Reset()
+            {
+                IsMine = false;
+                IsRevealed = false;
+                IsFlagged = false;
+                IsQuestion = false;
+                AdjacentMines = 0;
+                PressAnimation = 0f;
+                ExplodeAnimation = 0f;
+            }
 
-        /// <summary>Активна ли клетка (для ромба/кольца).</summary>
-        public bool IsActive { get; set; } = true;
-
-        public void Reset() { /* сброс полей */ }
-        public void ToggleFlag(bool allowQuestion) { /* флаг -> вопрос -> пусто */ }
+            /// <summary>
+            /// Переключает флаг/вопрос. Возвращает новое состояние.
+            /// </summary>
+            /// <param name="allowQuestion">Разрешён ли знак вопроса.</param>
+            public void ToggleFlag(bool allowQuestion)
+            {
+                if (IsRevealed) return;
+                if (!IsFlagged && !IsQuestion) { IsFlagged = true; }
+                else if (IsFlagged) { IsFlagged = false; if (allowQuestion) IsQuestion = true; }
+                else { IsQuestion = false; }
+            }
+        }
     }
 }
