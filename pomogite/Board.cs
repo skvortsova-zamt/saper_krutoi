@@ -161,7 +161,60 @@ namespace pomogite
             foreach (var cell in Cells)
                 if (cell.IsActive && cell.IsMine) cell.IsRevealed = true;
         }
+        /// <summary>
+        /// Открывает соседей клетки, если вокруг неё стоит ровно AdjacentMines флагов.
+        /// Возвращает true, если среди открытых соседей оказалась мина (взрыв).
+        /// </summary>
+        public bool OpenNeighborsIfFlagsMatch(int row, int col)
+        {
+            if (IsGameOver) return false;
+            if (row < 0 || row >= Height || col < 0 || col >= Width)
+                throw new ArgumentOutOfRangeException("Индексы вне поля.");
 
+            var cell = Cells[row, col];
+            if (!cell.IsActive || !cell.IsRevealed || cell.AdjacentMines == 0) return false;
+
+            int flags = 0;
+            for (int dr = -1; dr <= 1; dr++)
+                for (int dc = -1; dc <= 1; dc++)
+                {
+                    if (dr == 0 && dc == 0) continue;
+                    int nr = row + dr, nc = col + dc;
+                    if (nr >= 0 && nr < Height && nc >= 0 && nc < Width)
+                    {
+                        var nb = Cells[nr, nc];
+                        if (nb.IsActive && nb.IsFlagged) flags++;
+                    }
+                }
+
+            if (flags != cell.AdjacentMines) return false;
+
+            bool exploded = false;
+            for (int dr = -1; dr <= 1; dr++)
+                for (int dc = -1; dc <= 1; dc++)
+                {
+                    if (dr == 0 && dc == 0) continue;
+                    int nr = row + dr, nc = col + dc;
+                    if (nr >= 0 && nr < Height && nc >= 0 && nc < Width)
+                    {
+                        var nb = Cells[nr, nc];
+                        if (!nb.IsActive || nb.IsRevealed || nb.IsFlagged) continue;
+
+                        if (nb.IsMine)
+                        {
+                            nb.IsRevealed = true;
+                            IsGameOver = true;
+                            exploded = true;
+                        }
+                        else
+                        {
+                            RevealCell(nr, nc);
+                        }
+                    }
+                }
+            IsWin = CheckWin();
+            return exploded;
+        }
         /// <summary>Проверяет победу.</summary>
         public bool CheckWin()
         {

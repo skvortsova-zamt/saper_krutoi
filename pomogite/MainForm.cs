@@ -2,7 +2,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Media;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -22,6 +22,7 @@ namespace pomogite
         private Label _mineLabel;
         private Label _timeLabel;
         private Button _smileyButton;
+        private Button _backButton;
         private bool _exploding;
         private int _explodeIndex;
 
@@ -41,47 +42,76 @@ namespace pomogite
         private void InitializeComponent()
         {
             Text = "Сапёр";
-            Width = 900; Height = 650;
+            Width = 900;
+            Height = 650;
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
             BackColor = Color.FromArgb(45, 45, 48);
             Font = new Font("Segoe UI", 10F);
 
             // Верхняя панель
-            var topPanel = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = Color.FromArgb(35, 35, 38) };
+            var topPanel = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 52,
+                BackColor = Color.FromArgb(35, 35, 38)
+            };
+
             _mineLabel = new Label
             {
-                Text = "💣 0",
+                Text = "Мин: 0",
                 AutoSize = true,
                 Location = new Point(15, 12),
                 Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 ForeColor = Color.White
             };
+
             _timeLabel = new Label
             {
-                Text = "⏱ 00:00",
+                Text = "00:00",
                 AutoSize = true,
                 Location = new Point(160, 12),
                 Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 ForeColor = Color.White
             };
+
             _smileyButton = new Button
             {
-                Text = "🙂",
+                Text = ":)",
                 Width = 44,
                 Height = 38,
-                Location = new Point(320, 6),
-                Font = new Font("Segoe UI", 16),
+                Location = new Point(300, 6),
+                Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(60, 60, 65),
                 ForeColor = Color.White
             };
             _smileyButton.FlatAppearance.BorderSize = 0;
-            _smileyButton.Click += (s, e) => InitializeGame();
-            topPanel.Controls.AddRange(new Control[] { _mineLabel, _timeLabel, _smileyButton });
+            _smileyButton.Click += SmileyButton_Click;
 
-            // Игровая панель с двойной буферизацией (через рефлексию)
-            _boardPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(30, 30, 30) };
+            _backButton = new Button
+            {
+                Text = "В меню",
+                Width = 110,
+                Height = 38,
+                Location = new Point(420, 6),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(60, 60, 65),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 10, FontStyle.Bold)
+            };
+            _backButton.FlatAppearance.BorderSize = 0;
+            _backButton.Click += BackButton_Click;
+
+            topPanel.Controls.AddRange(new Control[] { _mineLabel, _timeLabel, _smileyButton, _backButton });
+
+            // Игровая панель
+            _boardPanel = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.FromArgb(30, 30, 30)
+            };
+
             typeof(Panel).GetProperty("DoubleBuffered",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .SetValue(_boardPanel, true, null);
@@ -96,9 +126,28 @@ namespace pomogite
             Controls.Add(topPanel);
 
             _gameTimer = new Timer { Interval = 1000 };
-            _gameTimer.Tick += (s, e) => { _seconds++; UpdateTime(); };
+            _gameTimer.Tick += GameTimer_Tick;
+
             _animTimer = new Timer { Interval = 40 };
             _animTimer.Tick += AnimTimer_Tick;
+        }
+
+        private void SmileyButton_Click(object sender, EventArgs e)
+        {
+            InitializeGame();
+        }
+
+        private void BackButton_Click(object sender, EventArgs e)
+        {
+            _gameTimer.Stop();
+            _animTimer.Stop();
+            Close();
+        }
+
+        private void GameTimer_Tick(object sender, EventArgs e)
+        {
+            _seconds++;
+            UpdateTime();
         }
 
         private void InitializeGame()
@@ -114,7 +163,7 @@ namespace pomogite
                 _pressProgress = 0f;
                 _gameTimer.Stop();
                 _animTimer.Stop();
-                _smileyButton.Text = "🙂";
+                _smileyButton.Text = ":)";
                 _boardPanel.Invalidate();
                 UpdateMineCounter();
                 UpdateTime();
@@ -133,7 +182,7 @@ namespace pomogite
                 uint v = (uint)((_settings.Volume / 100.0) * 0xFFFF);
                 waveOutSetVolume(IntPtr.Zero, v | (v << 16));
             }
-            catch { /* игнорируем */ }
+            catch { }
         }
 
         private int CellSize()
@@ -168,11 +217,14 @@ namespace pomogite
                     var rect = CellRect(r, c);
                     var inner = Rectangle.Inflate(rect, -1, -1);
 
-                    // Заливка клетки
+                    // Заливка
                     if (!cell.IsRevealed)
                     {
                         using (var brush = new LinearGradientBrush(
-                            inner, Color.FromArgb(110, 110, 115), Color.FromArgb(70, 70, 75), 90f))
+                            inner,
+                            Color.FromArgb(110, 110, 115),
+                            Color.FromArgb(70, 70, 75),
+                            90f))
                             g.FillRectangle(brush, inner);
                     }
                     else
@@ -203,13 +255,14 @@ namespace pomogite
                     // Содержимое
                     if (cell.IsRevealed && cell.IsMine)
                     {
-                        // Вспышка взрыва
                         int radius = (int)(rect.Width * (0.5f + 0.5f * cell.ExplosionFlash));
                         using (var b = new SolidBrush(Color.FromArgb(
                             (int)(180 * (1 - cell.ExplosionFlash)), 255, 120, 0)))
-                            g.FillEllipse(b, rect.X + rect.Width / 2 - radius / 2,
-                                rect.Y + rect.Height / 2 - radius / 2, radius, radius);
-                        DrawCenteredText(g, "💥", rect, Color.Black);
+                            g.FillEllipse(b,
+                                rect.X + rect.Width / 2 - radius / 2,
+                                rect.Y + rect.Height / 2 - radius / 2,
+                                radius, radius);
+                        DrawMine(g, rect);
                     }
                     else if (cell.IsRevealed && cell.AdjacentMines > 0)
                     {
@@ -229,7 +282,7 @@ namespace pomogite
                     }
                     else if (cell.IsFlagged)
                     {
-                        DrawCenteredText(g, "🚩", rect, Color.Black);
+                        DrawFlag(g, rect);
                     }
                     else if (cell.IsQuestion)
                     {
@@ -237,13 +290,14 @@ namespace pomogite
                     }
                 }
 
-            // Подсветка 3×3 области вокруг зажатой клетки
+            // Подсветка 3×3
             if (_pressedCell != null)
             {
                 for (int dr = -1; dr <= 1; dr++)
                     for (int dc = -1; dc <= 1; dc++)
                     {
-                        int nr = _pressedCell.Row + dr, nc = _pressedCell.Col + dc;
+                        int nr = _pressedCell.Row + dr;
+                        int nc = _pressedCell.Col + dc;
                         if (nr >= 0 && nr < _board.Height && nc >= 0 && nc < _board.Width)
                         {
                             var nb = _board.Cells[nr, nc];
@@ -256,6 +310,34 @@ namespace pomogite
                         }
                     }
             }
+        }
+
+        /// <summary>Рисует флаг (программно, без картинок).</summary>
+        private void DrawFlag(Graphics g, Rectangle rect)
+        {
+            using (var pen = new Pen(Color.Black, 2))
+            {
+                int x = rect.X + rect.Width / 2;
+                int y = rect.Y + rect.Height / 4;
+                g.DrawLine(pen, x, y, x, rect.Y + rect.Height * 3 / 4);
+                g.FillPolygon(Brushes.Red, new[]
+                {
+                    new Point(x, y),
+                    new Point(x + rect.Width / 4, y + rect.Height / 8),
+                    new Point(x, y + rect.Height / 4)
+                });
+            }
+        }
+
+        /// <summary>Рисует бомбу (программно, без картинок).</summary>
+        private void DrawMine(Graphics g, Rectangle rect)
+        {
+            int d = rect.Width * 2 / 3;
+            int x = rect.X + (rect.Width - d) / 2;
+            int y = rect.Y + (rect.Height - d) / 2;
+            g.FillEllipse(Brushes.Black, x, y, d, d);
+            using (var pen = new Pen(Color.Black, 2))
+                g.DrawLine(pen, x + d * 3 / 4, y + d / 4, x + d, y);
         }
 
         private void DrawCenteredText(Graphics g, string text, Rectangle rect, Color color, bool bold = false)
@@ -284,29 +366,59 @@ namespace pomogite
         private void BoardPanel_MouseClick(object sender, MouseEventArgs e)
         {
             if (_board == null || _board.IsGameOver || _exploding) return;
+
             var (r, c) = PointToCell(e.Location);
             if (r < 0 || r >= _board.Height || c < 0 || c >= _board.Width) return;
+
             var cell = _board.Cells[r, c];
             if (!cell.IsActive) return;
 
             if (e.Button == MouseButtons.Left)
             {
                 if (cell.IsFlagged || cell.IsQuestion) return;
+
+                // Клик по открытой цифре — открыть соседей, если флаги совпадают
+                if (cell.IsRevealed && cell.AdjacentMines > 0)
+                {
+                    try
+                    {
+                        bool exploded = _board.OpenNeighborsIfFlagsMatch(r, c);
+                        if (exploded || _board.IsGameOver)
+                        {
+                            _gameTimer.Stop();
+                            _smileyButton.Text = "X_X";
+                            StartExplosion();
+                        }
+                        else if (_board.IsWin)
+                        {
+                            _gameTimer.Stop();
+                            _smileyButton.Text = "B-)";
+                            MessageBox.Show("Победа!", "Сапёр");
+                        }
+                    }
+                    catch (Exception ex) { MessageBox.Show(ex.Message); }
+
+                    _boardPanel.Invalidate();
+                    return;
+                }
+
+                // Обычный клик по закрытой клетке
                 try
                 {
                     bool wasMine = cell.IsMine;
                     _board.RevealCell(r, c);
                     if (!_gameTimer.Enabled && !wasMine) _gameTimer.Start();
+
                     if (wasMine || _board.IsGameOver)
                     {
                         _gameTimer.Stop();
-                        _smileyButton.Text = "😵";
+                        _smileyButton.Text = "X_X";
                         StartExplosion();
                     }
                     else if (_board.IsWin)
                     {
                         _gameTimer.Stop();
-                        _smileyButton.Text = "😎";
+                        _smileyButton.Text = "B-)";
                         MessageBox.Show("Победа!", "Сапёр");
                     }
                 }
@@ -317,6 +429,7 @@ namespace pomogite
                 cell.ToggleFlag(_settings.EnableQuestion);
                 UpdateMineCounter();
             }
+
             _boardPanel.Invalidate();
         }
 
@@ -356,7 +469,6 @@ namespace pomogite
         {
             if (_board == null) { _animTimer.Stop(); return; }
 
-            // Обновляем вспышки и пульсы
             for (int r = 0; r < _board.Height; r++)
                 for (int c = 0; c < _board.Width; c++)
                 {
@@ -367,7 +479,6 @@ namespace pomogite
                         cell.RevealPulse = Math.Max(0f, cell.RevealPulse - 0.1f);
                 }
 
-            // Постепенно открываем мины
             if (_exploding)
             {
                 bool anyHidden = false;
@@ -383,12 +494,11 @@ namespace pomogite
                             break;
                         }
                     }
-                if (!anyHidden) { _exploding = false; }
+                if (!anyHidden) _exploding = false;
             }
 
             _boardPanel.Invalidate();
 
-            // Останавливаем таймер, если ничего не анимируется 
             bool anyAnimation = _exploding;
             if (!anyAnimation)
             {
@@ -406,12 +516,12 @@ namespace pomogite
         private void UpdateMineCounter()
         {
             if (_board == null) return;
-            _mineLabel.Text = $"💣 {Math.Max(0, _board.MineCount - _board.CountFlags())}";
+            _mineLabel.Text = $"Мин: {Math.Max(0, _board.MineCount - _board.CountFlags())}";
         }
 
         private void UpdateTime()
         {
-            _timeLabel.Text = $"⏱ {_seconds / 60:D2}:{_seconds % 60:D2}";
+            _timeLabel.Text = $"{_seconds / 60:D2}:{_seconds % 60:D2}";
         }
     }
 }
