@@ -15,7 +15,7 @@ namespace pomogite
         {
             Text = "Сапёр — меню";
             Width = 440;
-            Height = 560;
+            Height = 700;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(25, 25, 28);
             FormBorderStyle = FormBorderStyle.FixedSingle;
