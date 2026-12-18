@@ -2,6 +2,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -25,11 +26,19 @@ namespace pomogite
         private Button _fullScreenButton;
         private Button _backButton;
 
+        private Label _volumeLabel;
+        private TrackBar _volumeTrack;
+
+        private Panel _overlayPanel;
+        private Label _overlayTitle;
+        private Button _overlayButton;
+
         private bool _exploding;
         private int _explodeIndex;
 
         private Cell _pressedCell;
         private float _pressProgress;
+        private SoundManager _sound;
 
         private FormBorderStyle _prevBorderStyle;
         private FormWindowState _prevWindowState;
@@ -43,6 +52,18 @@ namespace pomogite
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
             InitializeComponent();
             InitializeGame();
+            LoadWindowIcon();
+        }
+
+        private void LoadWindowIcon()
+        {
+            try
+            {
+                string iconPath = Path.Combine(Application.StartupPath, "icons", "app.ico");
+                if (File.Exists(iconPath))
+                    Icon = new Icon(iconPath);
+            }
+            catch { }
         }
 
         private void InitializeComponent()
@@ -72,7 +93,7 @@ namespace pomogite
             {
                 Text = "Мин: 0",
                 AutoSize = true,
-                Location = new Point(15, 12),
+                Location = new Point(15, 10),
                 Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 ForeColor = Color.White
             };
@@ -81,10 +102,31 @@ namespace pomogite
             {
                 Text = "00:00",
                 AutoSize = true,
-                Location = new Point(160, 12),
+                Location = new Point(150, 10),
                 Font = new Font("Segoe UI", 14, FontStyle.Bold),
                 ForeColor = Color.White
             };
+
+            _volumeLabel = new Label
+            {
+                Text = "Громк: 50",
+                AutoSize = true,
+                Location = new Point(260, 12),
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                ForeColor = Color.White
+            };
+
+            _volumeTrack = new TrackBar
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = _settings.Volume,
+                Width = 90,
+                Height = 30,
+                TickStyle = TickStyle.None,
+                BackColor = Color.FromArgb(35, 35, 38)
+            };
+            _volumeTrack.ValueChanged += VolumeTrack_ValueChanged;
 
             _smileyBox = new PictureBox
             {
@@ -127,16 +169,32 @@ namespace pomogite
 
             topPanel.Controls.AddRange(new Control[]
             {
-                _mineLabel, _timeLabel, _smileyBox, _fullScreenButton, _backButton
+                _mineLabel, _timeLabel, _volumeLabel, _volumeTrack,
+                _smileyBox, _fullScreenButton, _backButton
             });
 
             topPanel.Resize += (s, e) =>
             {
-                _smileyBox.Location = new Point(
-                    (topPanel.Width - _smileyBox.Width) / 2,
-                    (topPanel.Height - _smileyBox.Height) / 2);
+                // Кнопки справа
                 _backButton.Location = new Point(topPanel.Width - _backButton.Width - 10, 6);
                 _fullScreenButton.Location = new Point(_backButton.Left - _fullScreenButton.Width - 10, 6);
+
+                // Громкость всегда слева
+                _volumeLabel.Location = new Point(260, 12);
+                _volumeTrack.Location = new Point(370, 10);
+
+                // Смайлик — по центру, но не левее правого края ползунка + 25px
+                int centerX = (topPanel.Width - _smileyBox.Width) / 2;
+                int minX = _volumeTrack.Right + 25;
+                int smileyX = Math.Max(centerX, minX);
+
+                // И не заезжает на кнопки справа
+                int maxX = _fullScreenButton.Left - _smileyBox.Width - 15;
+                if (smileyX > maxX) smileyX = Math.Max(minX, maxX);
+
+                _smileyBox.Location = new Point(
+                    smileyX,
+                    (topPanel.Height - _smileyBox.Height) / 2);
             };
 
             // Игровая панель
@@ -160,6 +218,54 @@ namespace pomogite
             Controls.Add(_boardPanel);
             Controls.Add(topPanel);
 
+            // Нижняя плашка результата
+            _overlayPanel = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 90,
+                BackColor = Color.FromArgb(220, 20, 20, 30),
+                Visible = false
+            };
+
+            _overlayTitle = new Label
+            {
+                AutoSize = false,
+                Dock = DockStyle.Left,
+                Width = 400,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", 22, FontStyle.Bold),
+                ForeColor = Color.FromArgb(255, 200, 60)
+            };
+
+            _overlayButton = new Button
+            {
+                Text = "Играть заново",
+                Width = 200,
+                Height = 46,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(0, 122, 204),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 12, FontStyle.Bold)
+            };
+            _overlayButton.FlatAppearance.BorderSize = 0;
+            _overlayButton.Click += (s, e) =>
+            {
+                _overlayPanel.Visible = false;
+                InitializeGame();
+            };
+
+            _overlayPanel.Controls.Add(_overlayButton);
+            _overlayPanel.Controls.Add(_overlayTitle);
+            _overlayPanel.Resize += (s, e) =>
+            {
+                _overlayButton.Location = new Point(
+                    _overlayPanel.Width - _overlayButton.Width - 30,
+                    (_overlayPanel.Height - _overlayButton.Height) / 2);
+            };
+
+            Controls.Add(_overlayPanel);
+            _overlayPanel.BringToFront();
+
             _gameTimer = new Timer { Interval = 1000 };
             _gameTimer.Tick += GameTimer_Tick;
 
@@ -167,7 +273,22 @@ namespace pomogite
             _animTimer.Tick += AnimTimer_Tick;
         }
 
-        /// <summary>Рисует иконку окна программно (мина с искрой).</summary>
+        private void ShowOverlay(string title, Color color)
+        {
+            _overlayTitle.Text = title;
+            _overlayTitle.ForeColor = color;
+            _overlayPanel.Visible = true;
+            _overlayPanel.BringToFront();
+        }
+
+        private void VolumeTrack_ValueChanged(object sender, EventArgs e)
+        {
+            _settings.Volume = _volumeTrack.Value;
+            _volumeLabel.Text = $"Громк: {_settings.Volume}";
+            if (_sound != null) _sound.Volume = _settings.Volume;
+            ApplyVolume();
+        }
+
         private Icon CreateAppIcon()
         {
             var bmp = new Bitmap(32, 32);
@@ -184,7 +305,6 @@ namespace pomogite
             return Icon.FromHandle(bmp.GetHicon());
         }
 
-        /// <summary>Рисует смайлик: обычный, мёртвый или победный.</summary>
         private Bitmap CreateSmiley(int size, bool dead = false, bool win = false)
         {
             var bmp = new Bitmap(size, size);
@@ -276,12 +396,18 @@ namespace pomogite
             }
             _boardPanel?.Invalidate();
         }
-        private void SmileyButton_Click(object sender, EventArgs e) => InitializeGame();
+
+        private void SmileyButton_Click(object sender, EventArgs e)
+        {
+            _overlayPanel.Visible = false;
+            InitializeGame();
+        }
 
         private void BackButton_Click(object sender, EventArgs e)
         {
             _gameTimer.Stop();
             _animTimer.Stop();
+            _sound?.StopBackground();
             Close();
         }
 
@@ -289,6 +415,13 @@ namespace pomogite
         {
             _seconds++;
             UpdateTime();
+            _sound?.PlayTick();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            _sound?.Dispose();
+            base.OnFormClosed(e);
         }
 
         private void InitializeGame()
@@ -296,6 +429,17 @@ namespace pomogite
             try
             {
                 _settings.Validate();
+
+                if (_sound == null)
+                {
+                    _sound = new SoundManager { Volume = _settings.Volume };
+                    _sound.StartBackground();
+                }
+                else
+                {
+                    _sound.Volume = _settings.Volume;
+                }
+
                 _board = new Board(_settings);
                 _seconds = 0;
                 _exploding = false;
@@ -304,6 +448,10 @@ namespace pomogite
                 _pressProgress = 0f;
                 _gameTimer.Stop();
                 _animTimer.Stop();
+
+                if (_overlayPanel != null) _overlayPanel.Visible = false;
+                if (_volumeTrack != null) _volumeTrack.Value = _settings.Volume;
+
                 _smileyBox.Image = CreateSmiley(40);
                 _boardPanel.Invalidate();
                 UpdateMineCounter();
@@ -312,7 +460,7 @@ namespace pomogite
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Ошибка настроек", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowOverlay("Ошибка: " + ex.Message, Color.Red);
             }
         }
 
@@ -503,7 +651,7 @@ namespace pomogite
 
         private void BoardPanel_MouseClick(object sender, MouseEventArgs e)
         {
-            if (_board == null || _board.IsGameOver || _exploding) return;
+            if (_board == null || _board.IsGameOver || _exploding || _overlayPanel.Visible) return;
 
             var (r, c) = PointToCell(e.Location);
             if (r < 0 || r >= _board.Height || c < 0 || c >= _board.Width) return;
@@ -519,21 +667,24 @@ namespace pomogite
                 {
                     try
                     {
+                        _sound?.PlayClick();
                         bool exploded = _board.OpenNeighborsIfFlagsMatch(r, c);
                         if (exploded || _board.IsGameOver)
                         {
                             _gameTimer.Stop();
                             _smileyBox.Image = CreateSmiley(40, dead: true);
+                            _sound?.PlayExplosion();
                             StartExplosion();
                         }
                         else if (_board.IsWin)
                         {
                             _gameTimer.Stop();
                             _smileyBox.Image = CreateSmiley(40, win: true);
-                            MessageBox.Show("Победа!", "Сапёр");
+                            _sound?.PlayWin();
+                            ShowOverlay("ПОБЕДА!", Color.FromArgb(255, 200, 60));
                         }
                     }
-                    catch (Exception ex) { MessageBox.Show(ex.Message); }
+                    catch (Exception ex) { ShowOverlay(ex.Message, Color.Red); }
 
                     _boardPanel.Invalidate();
                     return;
@@ -541,27 +692,32 @@ namespace pomogite
 
                 try
                 {
+                    _sound?.PlayClick();
                     bool wasMine = cell.IsMine;
                     _board.RevealCell(r, c);
                     if (!_gameTimer.Enabled && !wasMine) _gameTimer.Start();
+                    _sound?.PlayCascade();
 
                     if (wasMine || _board.IsGameOver)
                     {
                         _gameTimer.Stop();
                         _smileyBox.Image = CreateSmiley(40, dead: true);
+                        _sound?.PlayExplosion();
                         StartExplosion();
                     }
                     else if (_board.IsWin)
                     {
                         _gameTimer.Stop();
                         _smileyBox.Image = CreateSmiley(40, win: true);
-                        MessageBox.Show("Победа!", "Сапёр");
+                        _sound?.PlayWin();
+                        ShowOverlay("ПОБЕДА!", Color.FromArgb(255, 200, 60));
                     }
                 }
-                catch (Exception ex) { MessageBox.Show(ex.Message); }
+                catch (Exception ex) { ShowOverlay(ex.Message, Color.Red); }
             }
             else if (e.Button == MouseButtons.Right)
             {
+                _sound?.PlayFlag();
                 cell.ToggleFlag(_settings.EnableQuestion);
                 UpdateMineCounter();
             }
@@ -630,7 +786,11 @@ namespace pomogite
                             break;
                         }
                     }
-                if (!anyHidden) _exploding = false;
+                if (!anyHidden)
+                {
+                    _exploding = false;
+                    ShowOverlay("ВЗРЫВ!", Color.FromArgb(255, 80, 80));
+                }
             }
 
             _boardPanel.Invalidate();
